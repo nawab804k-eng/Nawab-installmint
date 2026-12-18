@@ -1,0 +1,63 @@
+name: Build Nawab Installment APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Download project zip
+        run: |
+          curl -L -o project.zip "https://muse.ai/files/1445990385273551/1722491609400786/lphztzs35fp6h0vfmas921at/nawab-installment.zip"
+          unzip -q project.zip
+          ls nawab-installment
+
+      - name: Fill in Android scaffold
+        working-directory: nawab-installment/app
+        run: |
+          mkdir -p /tmp/nawab-backup
+          cp -r lib test pubspec.yaml analysis_options.yaml /tmp/nawab-backup/
+          flutter create --platforms=android --project-name nawab_installment --org com.nawab.installment .
+          rm -rf lib test
+          cp -r /tmp/nawab-backup/lib /tmp/nawab-backup/test .
+          cp /tmp/nawab-backup/pubspec.yaml /tmp/nawab-backup/analysis_options.yaml .
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          t = p.read_text()
+          t = t.replace('android:label="nawab_installment"', 'android:label="Nawab Installment"')
+          if 'android.permission.INTERNET' not in t:
+              t = t.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+          p.write_text(t)
+          print('manifest patched')
+          PY
+
+      - name: Get packages
+        working-directory: nawab-installment/app
+        run: flutter pub get
+
+      - name: Run calculation tests
+        working-directory: nawab-installment/app
+        run: flutter test
+
+      - name: Build release APK
+        working-directory: nawab-installment/app
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nawab-installment-apk
+          path: nawab-installment/app/build/app/outputs/flutter-apk/app-release.apk
